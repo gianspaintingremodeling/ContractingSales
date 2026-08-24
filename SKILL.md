@@ -1,152 +1,263 @@
 ---
-name: sales-agent-general
-description: "Operate a database-first outbound sales workflow for any industry. Use for: sourcing and qualifying B2B prospects, enriching companies and decision-makers with Vibe Prospecting, Apify, Clay, and FullEnrich, managing approval-only outreach cadences, and maintaining a sales-agent action queue in Supabase or another relational database."
+name: context-token-efficiency
+description: Diagnose and improve context-window and token efficiency for AI agents. Use when reviewing an agent architecture, prompt stack, tool usage, memory design, conversation history, MCP/tool schemas, or implementation plan for token cost, context bloat, latency, or long-running agent reliability; when turning a plain-English agent description into a context-management design; or when designing context editing, durable memory, conversation compaction, token instrumentation, or selective tool loading. Produce a practical, prioritized plan and implementation-ready pseudocode where useful. Connector-free by default.
 ---
 
-# Sales Agent General
+# Context and Token Efficiency
 
-Operate outbound sales as a **lean, database-first pipeline**. Use the campaign database as the source of truth. Do not reconstruct history from broad Gmail, spreadsheet, or web scans when the current queue, email logs, and enrichment audits already provide the needed context.
+Design agents around one principle: **context is working memory, not permanent storage**.
 
-## 1. Configure Before Running
+Separate information into four layers:
 
-Create or confirm a project configuration before sourcing, enrichment, or drafting. Never assume the offer, ICP, proof points, geography, sending identity, or call to action from another project.
+1. **Instructions** — stable, cacheable rules and constraints.
+2. **Durable memory** — selectively retrieved facts that must survive beyond a turn or session.
+3. **Session state** — compacted conversation summary plus recent verbatim turns.
+4. **Ephemeral tool context** — recent tool results needed for current reasoning; aggressively disposable.
 
-| Configuration item | Required decision |
+Use this lifecycle rule:
+
+**Keep instructions. Persist important facts. Summarize old conversation. Clear stale tool payloads.**
+
+## Core workflow
+
+### 1. Establish the agent shape
+
+Accept either:
+- an agent description in plain English;
+- prompts/system instructions;
+- architecture notes;
+- tool definitions or MCP setup;
+- code/config snippets;
+- token/cost observations.
+
+Do not require a specific framework. Work connector-free and make reasonable assumptions explicit.
+
+Identify:
+- model-call boundaries;
+- what enters context on each call;
+- tool payload size and frequency;
+- conversation growth pattern;
+- memory sources and retrieval behavior;
+- caching opportunities;
+- current token/cost instrumentation;
+- failure modes caused by context growth.
+
+If details are missing, infer conservatively and label assumptions rather than blocking on clarification.
+
+### 2. Diagnose context waste
+
+Inspect every context component and classify it as:
+
+| Component | Default treatment |
 |---|---|
-| Business and offer | What is sold, who receives value, and what work/outcome is offered? |
-| ICP and anti-ICP | Which industries, company types, sizes, geographies, and roles qualify or must be excluded? |
-| Buyer roles | Which titles are valid decision-makers, operators, influencers, or referral partners? |
-| Proof | Which factual case studies, metrics, credentials, customer outcomes, and reviews may be used? |
-| Contact rules | Is a public email enough, is verified work email required, are phone calls allowed, and which contact channels are prohibited? |
-| Cadence | What are the touch limits, spacing, exit rule, and reply/opt-out states? |
-| Writing rules | Voice, approved greeting, sender identity, CTA, prohibited phrases, and signature policy. |
-| Storage map | Database project, table/view/function names, RLS policy, and sales-agent access model. |
+| Stable system/developer instructions | Keep stable and cacheable |
+| Current user request | Keep |
+| Recent assistant reasoning/conclusions | Keep when needed for continuity |
+| Recent tool results | Keep temporarily |
+| Old raw API/search/database/MCP payloads | Clear or replace |
+| Older conversation | Compact into a summary |
+| Durable facts/decisions/constraints | Persist as structured memory |
+| Large tool catalogs/schema descriptions | Scope dynamically |
+| Repeated boilerplate | Deduplicate or move to stable prefix |
 
-If any critical configuration is missing, ask the user before creating an outreach draft or entering a new lead into the permanent prospect table.
+Look specifically for **raw tool output that has already been interpreted**. This is often the highest-leverage pruning target.
 
-## 2. Prerequisites and Supporting Skills
+### 3. Add token instrumentation first
 
-Confirm the appropriate database connection before writing data. Confirm only the enrichment connectors needed for the active batch: Vibe Prospecting, Apify, Clay, and/or FullEnrich.
+Before optimizing, recommend measuring at minimum:
 
-Use supporting skills only when their step is active:
+- input tokens;
+- output tokens;
+- conversation/session ID;
+- turn number;
+- tool-result tokens;
+- history/context tokens;
+- memory tokens;
+- latency;
+- estimated model cost;
+- cache hit/miss information when available.
 
-| Step | Supporting capability |
-|---|---|
-| Market, peer, and lookalike research | ICP research/prospecting skill; lean research workflow |
-| Database schema and scheduled workflow | Automation/scheduling and connector-configuration skills |
-| Copy quality and sequence design | Outreach/copywriting rules, anti-slop editing, and sequence-writing workflow |
-| Account/contact intelligence | Vibe Prospecting, Apify, Clay, and FullEnrich |
+Track **input tokens per turn**. The target is a bounded or flattening curve rather than indefinite growth.
 
-Read `references/database_operations.md` before queries or writes. Adapt its default table names only through the project storage map.
+Use measurements to rank optimizations. Do not claim savings without data.
 
-## 3. Mandatory Guardrails
+### 4. Implement batched context editing
 
-- **Never send outreach automatically.** Save drafts as `ready_for_review`; require explicit human approval before any send action.
-- Preserve `do_not_contact`, opt-out, existing-client, active-opportunity, and exclusion records. Never re-add or contact those accounts.
-- Process only the active role-specific view and its batch limit. Do not read the full prospect table except through the deterministic queue refresh or a user-approved audit.
-- Deduplicate by normalized company name, domain, and—when present—email before promotion.
-- Store the strongest available business email and phone number with provider provenance. Do not treat an inferred address as verified.
-- Use real evidence to identify a concrete account pain point, operational risk, or desired outcome. Do not use generic industry copy.
-- Use only approved factual proof. Never invent customer outcomes, logos, endorsements, savings, or credentials.
-- Follow the configured cadence exit rule. Do not continue a sequence after an opt-out, negative reply, conversion, or max-touch rule.
+Default policy:
 
-## 4. Ordered Sub-Agent Workflow
+- keep the most recent few tool-result turns verbatim (start around 3 turns and tune from measurements);
+- replace older raw tool payloads with a compact placeholder after the useful information has been extracted;
+- preserve the assistant's interpretation, decision, or action derived from the tool result;
+- prune in batches or at token thresholds rather than on every turn.
 
-Run specialists in this order. The sequence protects near-term pipeline work and prevents unnecessary enrichment or drafting.
+Prefer this transformation:
 
-| Order | Specialist | Read only | Write / handoff |
-|---:|---|---|---|
-| 0 | Queue Controller | deterministic scan function | Creates prioritized action queue from existing states and dates. |
-| 1 | Lead Qualifier | qualification queue | Qualifies/rejects staged leads and promotes qualified records. |
-| 2 | Contact & Signal Enricher | enrichment queue | Writes source provenance, enrichment audits, verified contact data, and message-relevant signals. |
-| 3 | Cadence & Draft Specialist | draft queue | Produces approval-only initial, follow-up, or reply drafts. |
-| 4 | Source Scout | sourcing brief | Runs only if active verified pipeline is below the configured threshold. |
+```text
+[large raw tool result]
+        -> [assistant interpretation]
+        -> [tool result cleared]
+```
 
-### 0. Queue Controller
+Do **not** remove information that is still required to reproduce a decision, satisfy an explicit user constraint, or execute a pending action. Persist it first when it needs to survive.
 
-Start every run with the deterministic scanner. It reads current dates, stage, reply flags, verification gaps, and assignment state without asking AI to re-evaluate every prospect.
+### 5. Design selective durable memory
 
-Record the returned agent-run ID. Then use only role-specific views and their configured limits. If a prior queue item is no longer applicable, mark it `superseded` or `dismissed`; do not silently delete history.
+Persist only facts with future value, such as:
 
-### 1. Lead Qualifier
+- user preferences;
+- stable project facts;
+- decisions and commitments;
+- important IDs or references;
+- constraints and requirements;
+- state that must survive compaction or a new session.
 
-Review no more than the configured qualification batch. Evaluate a staged candidate against the configured ICP, anti-ICP, geography, role relevance, recurring need, account value, and credible use case.
+Prefer a compact record such as:
 
-Set a clear outcome:
+```text
+entity
+fact
+source
+timestamp
+confidence
+expires_at
+```
 
-- `qualified`: fits the ICP and has an ethical, credible reason for outreach.
-- `rejected`: does not fit, lacks a reachable operating use case, is excluded, or is out of market.
-- `candidate`: insufficient evidence; send to enrichment only when the information gap can realistically change the decision.
+Treat memory as a curated knowledge layer, not a transcript dump.
 
-Promote only `qualified` leads to the permanent prospect table. Promotion must be idempotent and must not overwrite a stronger existing record.
+Retrieve memory selectively for the current task. Do not inject the entire memory store into every model call. Start with a small relevant set and tune using relevance and token measurements.
 
-### 2. Contact & Signal Enricher
+### 6. Compact conversation history
 
-Read only the highest-priority open enrichment actions. Use providers in the following order and stop when the active record has enough credible information for the next stage:
+When session history crosses a meaningful token threshold:
 
-1. **Vibe Prospecting:** discover or match company and named decision-maker candidates; store match/session provenance.
-2. **Apify:** validate the official site, actual business model, public contact paths, decision-maker context, concrete pain point, and timely signal.
-3. **Clay:** use only when the message needs a material account/contact insight, such as a role, work history, hiring/funding event, initiative, stack, or account signal. Do not call Clay for generic filler.
-4. **FullEnrich:** use only when professional email or phone verification would materially improve contactability or confidence.
+- summarize older human/assistant exchanges;
+- keep recent turns verbatim;
+- preserve goals, decisions, constraints, unresolved questions, commitments, and important references;
+- remove redundant dialogue and low-value chatter.
 
-Write Vibe matches to the sources ledger. Write Apify, Clay, and FullEnrich outputs to the enrichment audit. Update the permanent prospect only when the new data is stronger, more recent, or better verified.
+A useful session layout is:
 
-Use `research_verified` only when a credible public/official contact path has been validated. Use `verified` only for a confirmed professional contact method. Do not advance a record just to clear a queue.
+```text
+Stable instructions
+Relevant durable memory
+Compacted older conversation
+Recent conversation
+Recent tool context
+Current user request
+```
 
-### 3. Cadence & Draft Specialist
+Do not repeatedly summarize tiny increments. Compact in meaningful batches.
 
-Read only the draft queue, which must contain a reachable contact, the latest sent touch, and the current cadence action. If account or role context is insufficient for a credible message, return the record to enrichment; do not write vague outreach.
+### 7. Keep the cacheable prefix stable
 
-For an initial touch, write in this order:
+Preserve long-lived instructions and other stable prefixes where the platform supports prompt caching.
 
-1. A truthful, specific reason for reaching out now.
-2. A concrete operating pain point, risk, or outcome relevant to that account.
-3. A short bridge to the offer and one approved proof point.
-4. A project-, account-, or outcome-oriented CTA from the configuration.
+Avoid frequent edits to earlier context solely to save a small number of tokens. Batch pruning so cache invalidation does not erase the benefit.
 
-For a follow-up, build directly on the latest email-log record and any new signal. Add net-new value; do not use generic follow-up language or repeat the initial message.
+When evaluating an optimization, compare:
 
-Apply the configured style rules and anti-slop pass. Use direct, human language with no invented familiarity, vague claims, manufactured urgency, or unapproved signature block.
+**tokens saved + latency saved + cache benefit**
 
-Save the subject, body, draft type, source research snapshot, and latest email-log reference to the draft store with `status='ready_for_review'`. Set the related queue item to `ready_for_review`. Do not send.
+against
 
-### 4. Source Scout
+**extra summarization/retrieval cost + cache misses + implementation complexity**.
 
-Run last and only if the active verified pipeline is below the configured threshold. Use the source brief and project configuration to find a small replenishment batch, normally no more than five candidates.
+### 8. Scope tools dynamically
 
-Use Vibe Prospecting first for structured company/decision-maker discovery. Validate fit before staging. Include company, website/domain, segment, source reference, ICP score, named contact where available, email/phone where available, and one specific use case. The Lead Qualifier owns promotion into permanent prospects.
+Treat tool descriptions and schemas as context too.
 
-## 5. State Transitions
+If an agent has many tools:
+- expose only the tools relevant to the current task when possible;
+- group tools by domain or task;
+- avoid injecting large catalogs on every call;
+- keep descriptions concise and non-redundant;
+- measure tool-schema tokens separately.
 
-Use a consistent, inspectable state model.
+For MCP-heavy systems, make tool discovery/routing a first-class context-management problem rather than assuming schemas are free.
 
-| Entity | Recommended states |
-|---|---|
-| Lead staging | `candidate` → `qualified` / `rejected` |
-| Verification | `unverified` → `research_verified` → `verified` / `do_not_contact` |
-| Cadence | `new` → `touch_1_ready` → `touch_n_sent` → `replied` / `converted` / `paused` / `do_not_contact` |
-| Action queue | `open` → `in_progress` → `ready_for_review` → `completed`; use `superseded` or `dismissed` when appropriate |
-| Draft | `ready_for_review` → `approved` → `sent`; use `rejected` or `superseded` when appropriate |
+## Default implementation priority
 
-`approved` permits a separately authorized sending workflow; it is not itself a send instruction.
+When asked what to implement first, use this order unless measurements justify another order:
 
-## 6. Lean Run Cadence
+1. **Instrument tokens and cache behavior.**
+2. **Batch-clear stale tool results.**
+3. **Add structured durable memory with selective retrieval.**
+4. **Compact older conversation at a threshold.**
+5. **Scope tools dynamically.**
+6. **Tune thresholds from production measurements.**
 
-Default caps—customize them only when the project configuration changes:
+## Output format
 
-| Role | Default cap |
-|---|---:|
-| Qualifier | 10 staged leads |
-| Enricher | 8 prospects |
-| Draft specialist | 8 drafts |
-| Source scout | 5 candidates, only when pipeline is low |
+For an architecture review, produce:
 
-For a scheduled run, process stages sequentially: queue → qualify → enrich → draft → conditional sourcing. Do not run source discovery if the verified, active pipeline already meets the configured threshold.
+### Executive diagnosis
+State the main source(s) of context waste and the highest-leverage fix.
 
-End every run with a concise operational report containing queue counts, promotion/rejection outcomes, provider-enrichment results, drafts ready for review, blocked records, exclusions, and the exact next action.
+### Context map
+Show what belongs in instructions, memory, session state, and ephemeral tool context.
 
-## 7. Required Database Records
+### Prioritized actions
+For each action include:
+- what to change;
+- why it matters;
+- where it should happen in the request lifecycle;
+- expected tradeoffs;
+- how to measure success.
 
-The default relational schema contains permanent prospects, email history, lead staging, source provenance, enrichment runs/audits, action queue, drafts, and agent runs. Use the reusable queries and write patterns in `references/database_operations.md`.
+### Implementation sketch
+Provide framework-neutral pseudocode or concise code patterns when useful. Prefer lifecycle-oriented pseudocode over vendor-specific APIs unless the user supplies a framework.
 
-When using a different CRM or database, preserve these logical entities and foreign-key relationships even if table names differ.
+### Measurement plan
+Define a small set of metrics and a before/after comparison. At minimum include input tokens per turn and total cost per task/session when available.
+
+### Guardrails
+Call out anything that must not be deleted, summarized, or moved to memory because doing so could change behavior or lose required state.
+
+For a plain-English design request, convert the description into the same structure and state key assumptions.
+
+## Pseudocode pattern
+
+Use a pattern like this when implementation guidance is needed:
+
+```text
+on_model_call(state, user_input):
+    relevant_memory = retrieve_relevant_memory(user_input, state)
+    session = load_session_summary(state)
+    recent = keep_recent_turns(state, limit=N)
+    recent_tools = keep_recent_tool_results(state, limit=M)
+
+    context = assemble(
+        stable_instructions,
+        relevant_memory,
+        session.summary,
+        recent,
+        recent_tools,
+        user_input,
+    )
+
+    response = model(context)
+
+    facts = extract_durable_facts(response, state)
+    persist_memory(facts)
+
+    append(response, state)
+
+    if token_threshold_exceeded(state):
+        compact_old_conversation(state)
+        clear_stale_tool_results(state)
+
+    return response
+```
+
+Choose thresholds empirically. Start with a few recent tool turns retained and batch pruning at a token threshold; do not treat those numbers as universal constants.
+
+## Quality and safety rules
+
+- Never optimize for token count alone; protect answer quality, state fidelity, and reliability.
+- Never silently delete information that can change the correct answer or pending action.
+- Distinguish **derived knowledge** from **raw evidence**. Preserve provenance when important.
+- Avoid storing secrets, credentials, or sensitive data in durable memory unless the user's architecture explicitly requires it and the storage controls are appropriate.
+- Prefer reversible context edits and auditable memory writes.
+- Make assumptions visible when the provided architecture is incomplete.
+- Do not invent benchmark results or guaranteed token savings.
+- Recommend measurement before claiming an optimization worked.
